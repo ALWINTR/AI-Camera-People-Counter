@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SmartVision AI — People Counter & Occupancy Monitor</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- FontAwesome CDN -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @keyframes pulse-subtle {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+        .live-dot {
+            animation: pulse-subtle 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        .glass-panel {
+            background: rgba(24, 27, 36, 0.85);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .glass-card {
+            background: rgba(30, 35, 48, 0.7);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #11141c;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #2d3748;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #4a5568;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased selection:bg-indigo-500 selection:text-white">
+
+    <!-- Top Navigation Header -->
+    <header class="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-50 px-6 py-3.5">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center space-x-3">
+                <div class="h-10 w-10 rounded-xl bg-gradient-to-tr from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
+                    <i class="fa-solid fa-users-viewfinder text-white text-lg"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-lg tracking-tight text-white flex items-center gap-2">
+                        SmartVision AI
+                        <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-cyan-950 text-cyan-400 border border-cyan-800">People Counter</span>
+                    </h1>
+                    <p class="text-xs text-slate-400">Directional Entry & Exit Tracking • Real-Time Occupancy</p>
+                </div>
+            </div>
+
+            <!-- Header Controls & Status -->
+            <div class="flex items-center gap-3">
+                <div class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700/60 text-xs">
+                    <span class="h-2.5 w-2.5 rounded-full bg-emerald-500 live-dot"></span>
+                    <span id="system-status-text" class="text-slate-300 font-medium">LIVE STREAM</span>
+                    <span class="text-slate-600">|</span>
+                    <span id="fps-counter" class="text-emerald-400 font-mono font-semibold">0 FPS</span>
+                </div>
+
+                <button onclick="exportCSV()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200 transition flex items-center gap-2">
+                    <i class="fa-solid fa-file-arrow-down text-cyan-400"></i> Export CSV
+                </button>
+
+                <button onclick="resetCounters()" class="px-3 py-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900/50 border border-rose-800/60 text-xs text-rose-300 transition flex items-center gap-2">
+                    <i class="fa-solid fa-rotate-left"></i> Reset
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="max-w-7xl mx-auto p-4 md:p-6 space-y-6">
+
+        <!-- Occupancy Alert Banner (Hidden by default, shown when capacity exceeded) -->
+        <div id="capacity-alert-banner" class="hidden rounded-xl border border-rose-600/60 bg-rose-950/80 p-4 text-rose-200 shadow-xl shadow-rose-950/30 flex items-center justify-between transition-all">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-lg bg-rose-600/30 border border-rose-500 flex items-center justify-center text-rose-300">
+                    <i class="fa-solid fa-triangle-exclamation text-lg animate-bounce"></i>
+                </div>
+                <div>
+                    <h3 class="font-bold text-sm tracking-wide text-rose-100 uppercase">Warning: Maximum Capacity Reached!</h3>
+                    <p class="text-xs text-rose-300">Current occupancy exceeds the designated room safety threshold. Entry restriction advised.</p>
+                </div>
+            </div>
+            <span class="text-xs font-mono font-bold bg-rose-600 text-white px-2.5 py-1 rounded-md">LIMIT EXCEEDED</span>
+        </div>
+
+        <!-- 4 Key Stat Cards -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <!-- Current Occupancy -->
+            <div class="glass-panel rounded-2xl p-4 relative overflow-hidden group border-cyan-500/30">
+                <div class="flex justify-between items-start mb-2">
+                    <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Current Occupancy</span>
+                    <span class="p-2 rounded-xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
+                        <i class="fa-solid fa-person-shelter"></i>
+                    </span>
+                </div>
+                <div class="flex items-baseline gap-2">
+                    <span id="stat-occupancy" class="text-3xl md:text-4xl font-extrabold text-cyan-400 tracking-tight">0</span>
+                    <span id="stat-max-sub" class="text-xs text-slate-500">/ 15 max</span>
+                </div>
+                <div class="w-full bg-slate-800 rounded-full h-1.5 mt-3 overflow-hidden">
+                    <div id="capacity-progress" class="bg-cyan-500 h-1.5 rounded-full transition-all duration-500" style="width: 0%"></div>
+                </div>
+            </div>
+
+            <!-- Total Entered -->
+            <div class="glass-panel rounded-2xl p-4 relative overflow-hidden group border-emerald-500/30">
+                <div class="flex justify-between items-start mb-2">
+                    <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total In (Entry)</span>
+                    <span class="p-2 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                        <i class="fa-solid fa-door-open"></i>
+                    </span>
+                </div>
+                <div class="flex items-baseline gap-2">
+                    <span id="stat-in" class="text-3xl md:text-4xl font-extrabold text-emerald-400 tracking-tight">0</span>
+                    <span class="text-xs text-emerald-500/80 font-medium"><i class="fa-solid fa-arrow-down"></i> Entrances</span>
+                </div>
+                <p class="text-[11px] text-slate-500 mt-2">Cumulative footfall today</p>
+            </div>
+
+            <!-- Total Exited -->
+            <div class="glass-panel rounded-2xl p-4 relative overflow-hidden group border-amber-500/30">
+                <div class="flex justify-between items-start mb-2">
+                    <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Out (Exit)</span>
+                    <span class="p-2 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                        <i class="fa-solid fa-door-closed"></i>
+                    </span>
+                </div>
+                <div class="flex items-baseline gap-2">
+                    <span id="stat-out" class="text-3xl md:text-4xl font-extrabold text-amber-400 tracking-tight">0</span>
+                    <span class="text-xs text-amber-500/80 font-medium"><i class="fa-solid fa-arrow-up"></i> Departures</span>
+                </div>
+                <p class="text-[11px] text-slate-500 mt-2">Cumulative exits today</p>
+            </div>
+
+            <!-- Peak Occupancy -->
+            <div class="glass-panel rounded-2xl p-4 relative overflow-hidden group border-indigo-500/30">
+                <div class="flex justify-between items-start mb-2">
+                    <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Peak Occupancy</span>
+                    <span class="p-2 rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+                        <i class="fa-solid fa-chart-line"></i>
+                    </span>
+                </div>
+                <div class="flex items-baseline gap-2">
+                    <span id="stat-peak" class="text-3xl md:text-4xl font-extrabold text-indigo-400 tracking-tight">0</span>
+                    <span class="text-xs text-indigo-400/80 font-medium">Record high</span>
+                </div>
+                <p class="text-[11px] text-slate-500 mt-2">Highest concurrency</p>
+            </div>
+        </div>
+
+        <!-- Main Video & Control Layout -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+            <!-- Left: Video Player & Tripwire Controls (2 Columns) -->
+            <div class="lg:col-span-2 space-y-4">
+                <div class="glass-panel rounded-2xl p-4 overflow-hidden shadow-2xl relative">
+                    <div class="flex items-center justify-between mb-3 px-1">
+                        <div class="flex items-center gap-2">
+                            <i class="fa-solid fa-video text-cyan-400 text-sm"></i>
+                            <h2 class="font-bold text-sm text-slate-200">Live AI Vision Feed</h2>
+                            <span id="source-badge" class="ml-2 text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">Source: Webcam (0)</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span id="last-event-pill" class="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700">No events yet</span>
+                        </div>
+                    </div>
+
+                    <!-- Video Feed Container -->
+                    <div class="relative w-full aspect-video bg-black rounded-xl overflow-hidden flex items-center justify-center border border-slate-800 shadow-inner group">
+                        <img id="video-stream" src="/video_feed" alt="Live People Counter Stream" class="w-full h-full object-contain">
+                    </div>
+
+                    <!-- Interactive Tripwire Configuration Controls -->
+                    <div class="mt-4 p-3.5 rounded-xl bg-slate-900/60 border border-slate-800 text-xs space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-2">
+                            <span class="font-semibold text-slate-300 flex items-center gap-2">
+                                <i class="fa-solid fa-crosshairs text-cyan-400"></i> Tripwire Virtual Line Configuration
+                            </span>
+                            <div class="flex items-center gap-2">
+                                <button id="btn-toggle-orientation" onclick="toggleOrientation()" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+                                    <i class="fa-solid fa-arrows-split-up-and-left text-cyan-400 mr-1"></i> Switch to Vertical
+                                </button>
+                                <button id="btn-invert-dir" onclick="invertDirection()" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+                                    <i class="fa-solid fa-right-left text-amber-400 mr-1"></i> Invert IN/OUT
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Line Position Slider -->
+                        <div class="flex items-center gap-4">
+                            <label for="line-slider" class="text-slate-400 whitespace-nowrap">Line Position:</label>
+                            <input id="line-slider" type="range" min="10" max="90" value="50" 
+                                   class="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-500"
+                                   oninput="onLineSliderInput(this.value)" onchange="updateLinePosition(this.value)">
+                            <span id="line-pos-label" class="font-mono text-cyan-400 w-12 text-right font-semibold">50%</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Real-time Occupancy Flow Chart -->
+                <div class="glass-panel rounded-2xl p-4">
+                    <div class="flex items-center justify-between mb-3 px-1">
+                        <div class="flex items-center gap-2">
+                            <i class="fa-solid fa-chart-area text-indigo-400 text-sm"></i>
+                            <h3 class="font-bold text-sm text-slate-200">Real-Time Occupancy Flow</h3>
+                        </div>
+                        <span class="text-[11px] text-slate-500">Live 1-sec polling</span>
+                    </div>
+                    <div class="h-44 w-full">
+                        <canvas id="flowChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right: Settings, Camera Switcher, & Event Log (1 Column) -->
+            <div class="space-y-4">
+
+                <!-- Capacity & Audio Preferences -->
+                <div class="glass-panel rounded-2xl p-4 space-y-3">
+                    <h3 class="font-bold text-sm text-slate-200 flex items-center gap-2">
+                        <i class="fa-solid fa-sliders text-cyan-400"></i> Room Thresholds & Sound
+                    </h3>
+
+                    <!-- Max Capacity Setter -->
+                    <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/80">
+                        <span class="text-xs text-slate-300">Max Room Capacity:</span>
+                        <div class="flex items-center gap-2">
+                            <button onclick="adjustMaxCapacity(-1)" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center font-bold text-xs">-</button>
+                            <span id="max-cap-display" class="font-mono font-bold text-sm text-cyan-400 w-8 text-center">15</span>
+                            <button onclick="adjustMaxCapacity(1)" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center font-bold text-xs">+</button>
+                        </div>
+                    </div>
+
+                    <!-- Audio Toggle -->
+                    <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/80">
+                        <span class="text-xs text-slate-300 flex items-center gap-1.5">
+                            <i class="fa-solid fa-volume-high text-slate-400"></i> Audio Chime on Crossing
+                        </span>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="audio-toggle" checked class="sr-only peer">
+                            <div class="w-9 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-cyan-600"></div>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Video / Camera Source Switcher -->
+                <div class="glass-panel rounded-2xl p-4 space-y-3">
+                    <h3 class="font-bold text-sm text-slate-200 flex items-center gap-2">
+                        <i class="fa-solid fa-camera-rotate text-emerald-400"></i> Camera Source
+                    </h3>
+
+                    <div class="grid grid-cols-2 gap-2 text-xs">
+                        <button onclick="switchCamera('0')" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-center font-medium transition">
+                            <i class="fa-solid fa-webcam mr-1 text-cyan-400"></i> Webcam (0)
+                        </button>
+                        <button onclick="switchCamera('1')" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-center font-medium transition">
+                            <i class="fa-solid fa-webcam mr-1 text-cyan-400"></i> Webcam (1)
+                        </button>
+                        <button onclick="switchCamera('demo')" class="p-2 rounded-lg bg-indigo-950/50 hover:bg-indigo-900/60 border border-indigo-700/60 text-indigo-300 text-center font-medium transition col-span-2">
+                            <i class="fa-solid fa-gamepad mr-1 text-indigo-400"></i> Simulation / Demo Feed
+                        </button>
+                    </div>
+
+                    <!-- Custom RTSP / Video Stream Input -->
+                    <div class="pt-2 border-t border-slate-800">
+                        <label class="text-[11px] text-slate-400 block mb-1">RTSP Stream or Local File Path:</label>
+                        <div class="flex gap-2">
+                            <input id="custom-source-input" type="text" placeholder="rtsp://... or path/to/video.mp4" 
+                                   class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 w-full focus:outline-none focus:border-cyan-500">
+                            <button onclick="submitCustomSource()" class="px-3 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-xs font-semibold text-white transition">
+                                Connect
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Upload Video File -->
+                    <div class="pt-2 border-t border-slate-800">
+                        <label class="text-[11px] text-slate-400 block mb-1">Upload Sample Video:</label>
+                        <div class="flex gap-2 items-center">
+                            <input type="file" id="video-file-input" accept="video/*" class="text-xs text-slate-400 file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:bg-slate-800 file:text-slate-300 hover:file:bg-slate-700 cursor-pointer">
+                            <button onclick="uploadVideoFile()" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200">
+                                <i class="fa-solid fa-upload"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Live Activity Feed / Events -->
+                <div class="glass-panel rounded-2xl p-4 flex flex-col h-[280px]">
+                    <div class="flex items-center justify-between mb-2 pb-2 border-b border-slate-800">
+                        <h3 class="font-bold text-sm text-slate-200 flex items-center gap-2">
+                            <i class="fa-solid fa-clock-rotate-left text-amber-400"></i> Activity Log
+                        </h3>
+                        <span id="log-count-badge" class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">0 events</span>
+                    </div>
+
+                    <div id="events-list" class="flex-1 overflow-y-auto space-y-1.5 pr-1">
+                        <!-- Event items inserted here dynamically -->
+                        <div class="text-xs text-slate-500 text-center py-8">Waiting for crossing events...</div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </main>
+
+    <!-- Client-side Audio Synthesizer (Web Audio API) -->
+    <script>
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playChime(type) {
+            const toggle = document.getElementById('audio-toggle');
+            if (!toggle || !toggle.checked) return;
+
+            try {
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                if (type === "IN") {
+                    // Cheerful rising ping (Entry)
+                    osc.frequency.setValueAtTime(587.33, now); // D5
+                    osc.frequency.exponentialRampToValueAtTime(880.0, now + 0.15); // A5
+                    gain.gain.setValueAtTime(0.2, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+                    osc.start(now);
+                    osc.stop(now + 0.3);
+                } else if (type === "OUT") {
+                    // Soft falling chime (Exit)
+                    osc.frequency.setValueAtTime(783.99, now); // G5
+                    osc.frequency.exponentialRampToValueAtTime(440.0, now + 0.15); // A4
+                    gain.gain.setValueAtTime(0.2, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+                    osc.start(now);
+                    osc.stop(now + 0.3);
+                } else if (type === "ALARM") {
+                    // Warning buzzer
+                    osc.type = "sawtooth";
+                    osc.frequency.setValueAtTime(300, now);
+                    gain.gain.setValueAtTime(0.25, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+                    osc.start(now);
+                    osc.stop(now + 0.5);
+                }
+            } catch (e) {
+                console.error("Audio error", e);
+            }
+        }
+    </script>
+
+    <!-- Dashboard Logic & Polling -->
+    <script>
+        let currentConfig = {
+            line_orientation: "horizontal",
+            line_position: 0.5,
+            direction_normal: true,
+            max_occupancy: 15
+        };
+        let lastCrossingTimestamp = 0;
+        let chart;
+        const chartHistory = {
+            labels: [],
+            occupancy: [],
+            in: [],
+            out: []
+        };
+
+        // Initialize Chart.js
+        function initChart() {
+            const ctx = document.getElementById('flowChart').getContext('2d');
+            chart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: chartHistory.labels,
+                    datasets: [
+                        {
+                            label: 'Occupancy',
+                            data: chartHistory.occupancy,
+                            borderColor: '#22d3ee',
+                            backgroundColor: 'rgba(34, 211, 238, 0.1)',
+                            borderWidth: 2,
+                            fill: true,
+                            tension: 0.3,
+                            pointRadius: 2
+                        },
+                        {
+                            label: 'Total In',
+                            data: chartHistory.in,
+                            borderColor: '#34d399',
+                            borderWidth: 1.5,
+                            borderDash: [4, 4],
+                            fill: false,
+                            tension: 0.2,
+                            pointRadius: 0
+                        },
+                        {
+                            label: 'Total Out',
+                            data: chartHistory.out,
+                            borderColor: '#fbbf24',
+                            borderWidth: 1.5,
+                            borderDash: [4, 4],
+                            fill: false,
+                            tension: 0.2,
+                            pointRadius: 0
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            labels: { color: '#94a3b8', font: { size: 10 } }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                            ticks: { color: '#64748b', font: { size: 9 }, maxTicksLimit: 8 }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                            ticks: { color: '#64748b', font: { size: 9 }, precision: 0 }
+                        }
+                    }
+                }
+            });
+        }
+
+        // Fetch stats and update dashboard
+        async function fetchStats() {
+            try {
+                const res = await fetch('/api/stats');
+                const data = await res.json();
+
+                // Update KPI Cards
+                document.getElementById('stat-occupancy').innerText = data.occupancy;
+                document.getElementById('stat-max-sub').innerText = `/ ${data.max_occupancy} max`;
+                document.getElementById('stat-in').innerText = data.total_in;
+                document.getElementById('stat-out').innerText = data.total_out;
+                document.getElementById('stat-peak').innerText = data.peak_occupancy;
+                document.getElementById('max-cap-display').innerText = data.max_occupancy;
+                document.getElementById('fps-counter').innerText = `${data.fps} FPS`;
+
+                // Progress Bar
+                const progBar = document.getElementById('capacity-progress');
+                progBar.style.width = `${data.capacity_percentage}%`;
+                if (data.is_full) {
+                    progBar.classList.remove('bg-cyan-500');
+                    progBar.classList.add('bg-rose-500');
+                } else {
+                    progBar.classList.remove('bg-rose-500');
+                    progBar.classList.add('bg-cyan-500');
+                }
+
+                // Banner alert
+                const alertBanner = document.getElementById('capacity-alert-banner');
+                if (data.is_full) {
+                    alertBanner.classList.remove('hidden');
+                } else {
+                    alertBanner.classList.add('hidden');
+                }
+
+                // Source badge
+                const sourceBadge = document.getElementById('source-badge');
+                if (data.is_synthetic) {
+                    sourceBadge.innerText = 'Source: Simulation / Demo Feed';
+                    sourceBadge.className = 'ml-2 text-[10px] px-2 py-0.5 rounded bg-indigo-950 text-indigo-400 border border-indigo-800';
+                } else {
+                    sourceBadge.innerText = `Source: ${data.camera_source}`;
+                    sourceBadge.className = 'ml-2 text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700';
+                }
+
+                // Check for crossing chime
+                if (data.last_crossing && data.last_crossing.time && data.last_crossing.time > lastCrossingTimestamp) {
+                    lastCrossingTimestamp = data.last_crossing.time;
+                    const pill = document.getElementById('last-event-pill');
+                    if (data.last_crossing.type === "IN") {
+                        pill.innerText = "Entry Detected!";
+                        pill.className = "text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700 font-semibold";
+                        playChime("IN");
+                    } else {
+                        pill.innerText = "Exit Detected!";
+                        pill.className = "text-[11px] px-2.5 py-0.5 rounded-full bg-amber-950 text-amber-300 border border-amber-700 font-semibold";
+                        playChime("OUT");
+                    }
+                    if (data.is_full) {
+                        setTimeout(() => playChime("ALARM"), 350);
+                    }
+                }
+
+                // Update Chart
+                const nowLabel = new Date().toLocaleTimeString();
+                if (chartHistory.labels.length > 25) {
+                    chartHistory.labels.shift();
+                    chartHistory.occupancy.shift();
+                    chartHistory.in.shift();
+                    chartHistory.out.shift();
+                }
+                chartHistory.labels.push(nowLabel);
+                chartHistory.occupancy.push(data.occupancy);
+                chartHistory.in.push(data.total_in);
+                chartHistory.out.push(data.total_out);
+                chart.update('none');
+
+                currentConfig.line_orientation = data.line_orientation;
+                currentConfig.line_position = data.line_position;
+                currentConfig.direction_normal = data.direction_normal;
+                currentConfig.max_occupancy = data.max_occupancy;
+
+            } catch (e) {
+                console.error("Error fetching stats:", e);
+            }
+        }
+
+        // Fetch recent events table
+        async function fetchEvents() {
+            try {
+                const res = await fetch('/api/events');
+                const data = await res.json();
+                const listContainer = document.getElementById('events-list');
+                const badge = document.getElementById('log-count-badge');
+                
+                badge.innerText = `${data.events.length} events`;
+
+                if (!data.events || data.events.length === 0) {
+                    listContainer.innerHTML = '<div class="text-xs text-slate-500 text-center py-8">Waiting for crossing events...</div>';
+                    return;
+                }
+
+                let html = '';
+                // Show latest first
+                for (let i = data.events.length - 1; i >= 0; i--) {
+                    const ev = data.events[i];
+                    const isIn = ev.type === 'IN';
+                    const colorClass = isIn ? 'text-emerald-400 border-emerald-900/60 bg-emerald-950/30' : 'text-amber-400 border-amber-900/60 bg-amber-950/30';
+                    const icon = isIn ? 'fa-arrow-down-long text-emerald-400' : 'fa-arrow-up-long text-amber-400';
+
+                    html += `
+                        <div class="flex items-center justify-between p-2 rounded-lg border ${colorClass} text-xs">
+                            <div class="flex items-center gap-2">
+                                <span class="w-5 text-center"><i class="fa-solid ${icon}"></i></span>
+                                <span class="font-bold">${ev.type}</span>
+                                <span class="text-slate-400 font-mono">Person #${ev.track_id}</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <span class="text-[10px] text-slate-400">${ev.timestamp}</span>
+                                <span class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-slate-300 font-mono">Occ: ${ev.occupancy}</span>
+                            </div>
+                        </div>
+                    `;
+                }
+                listContainer.innerHTML = html;
+            } catch (e) {
+                console.error("Error fetching events:", e);
+            }
+        }
+
+        // Slider real-time label update
+        function onLineSliderInput(val) {
+            document.getElementById('line-pos-label').innerText = `${val}%`;
+        }
+
+        // Update line position API
+        async function updateLinePosition(val) {
+            const ratio = parseFloat(val) / 100.0;
+            currentConfig.line_position = ratio;
+            await fetch('/api/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ line_position: ratio })
+            });
+        }
+
+        // Toggle Orientation
+        async function toggleOrientation() {
+            const newOri = currentConfig.line_orientation === "horizontal" ? "vertical" : "horizontal";
+            currentConfig.line_orientation = newOri;
+            const btn = document.getElementById('btn-toggle-orientation');
+            btn.innerHTML = newOri === "horizontal" ? '<i class="fa-solid fa-arrows-split-up-and-left text-cyan-400 mr-1"></i> Switch to Vertical' : '<i class="fa-solid fa-arrows-split-up-and-left text-cyan-400 mr-1"></i> Switch to Horizontal';
+
+            await fetch('/api/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ line_orientation: newOri })
+            });
+        }
+
+        // Invert Direction
+        async function invertDirection() {
+            const newDir = !currentConfig.direction_normal;
+            currentConfig.direction_normal = newDir;
+            await fetch('/api/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ direction_normal: newDir })
+            });
+        }
+
+        // Adjust Max Capacity
+        async function adjustMaxCapacity(delta) {
+            let newMax = Math.max(1, currentConfig.max_occupancy + delta);
+            currentConfig.max_occupancy = newMax;
+            document.getElementById('max-cap-display').innerText = newMax;
+            await fetch('/api/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ max_occupancy: newMax })
+            });
+        }
+
+        // Switch Camera Source
+        async function switchCamera(source) {
+            await fetch('/api/camera', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ source: source })
+            });
+        }
+
+        // Submit Custom RTSP / Path
+        async function submitCustomSource() {
+            const val = document.getElementById('custom-source-input').value.trim();
+            if (val) {
+                await switchCamera(val);
+                document.getElementById('custom-source-input').value = '';
+            }
+        }
+
+        // Upload Video File
+        async function uploadVideoFile() {
+            const fileInput = document.getElementById('video-file-input');
+            if (fileInput.files.length === 0) {
+                alert('Please select a video file first.');
+                return;
+            }
+            const formData = new FormData();
+            formData.append('video', fileInput.files[0]);
+
+            const res = await fetch('/api/upload', {
+                method: 'POST',
+                body: formData
+            });
+            const data = await res.json();
+            if (data.status === 'success') {
+                alert('Video uploaded and loaded successfully!');
+            } else {
+                alert('Upload error: ' + data.message);
+            }
+        }
+
+        // Reset Counters
+        async function resetCounters() {
+            if (confirm("Are you sure you want to reset entry/exit counts to 0?")) {
+                await fetch('/api/reset', { method: 'POST' });
+                fetchStats();
+                fetchEvents();
+            }
+        }
+
+        // Export CSV
+        function exportCSV() {
+            window.location.href = '/api/export';
+        }
+
+        // Boot
+        window.addEventListener('DOMContentLoaded', () => {
+            initChart();
+            fetchStats();
+            fetchEvents();
+            setInterval(fetchStats, 1000);
+            setInterval(fetchEvents, 1500);
+        });
+    </script>
+</body>
+</html>

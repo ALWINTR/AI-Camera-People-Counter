@@ -1,0 +1,12 @@
+{
+    "camera_source": "1",
+    "confidence_threshold": 0.45,
+    "line_orientation": "vertical",
+    "line_position": 0.52,
+    "direction_normal": true,
+    "max_occupancy": 15,
+    "enable_sound_alerts": true,
+    "track_history_len": 30,
+    "min_distance_threshold": 25,
+    "model_name": "yolov8n.pt"
+}
